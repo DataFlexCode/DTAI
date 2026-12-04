@@ -207,7 +207,7 @@ How the neutral conversation maps to the Messages API (`cClaudeRequest.CreateCla
 
 Attachments in a conversation:
 
-- `text/*` and `application/json`: a text block with the content of `uBase64File` as is (see [Known Limitations](#known-limitations)).
+- `text/*` and `application/json`: a text block with the raw text from `uBase64File` (`CreateAttachment` keeps text files unencoded).
 - `image/*`: an `image` block; `application/pdf`: a `document` block.
 - Source: `{"type":"file","file_id":...}` when `sFileID` is set (needs `pbEnableFilesApi`), else `{"type":"base64","media_type":...,"data":...}`.
 - Other types are skipped.
@@ -220,7 +220,7 @@ Response: `tool_use` blocks become `tAIToolCall` (`sId` = the `toolu_...` id, `s
 Used for file attachments (`ai.h`):
 ```dataflex
 Struct tAIAttachment
-    UChar[] uBase64File    // Base64 encoded file content
+    UChar[] uBase64File    // Base64 encoded file content (raw text for text/* and application/json)
     String sMimeType       // MIME type (e.g., "image/png", "application/pdf")
     String sFileID         // File ID (for Files API)
     String sDescription    // shown in the UI only, not sent
@@ -430,7 +430,7 @@ End_Procedure
 
 ### Preparing File Attachments
 
-`CreateAttachment` (from `cBase64Attachment_mixin`) reads a file, base64-encodes it and sets the MIME type from the extension:
+`CreateAttachment` (from `cBase64Attachment_mixin`) reads a file and sets the MIME type from the extension. Images, PDFs and other binary files are base64-encoded; text and JSON files keep their raw text, unless you pass `True` as the optional second parameter (`bForceBase64`), which base64-encodes everything (DocuPipe uses that). See [cAiInterface](cAiInterface.md#attachments).
 
 ```dataflex
 Procedure AddImageAttachment tAIAttachment[] ByRef Attachments String sFilePath
@@ -506,7 +506,7 @@ The class supports various file attachment types:
 
 ### Text Files
 - **MIME Types**: `text/plain`, `text/markdown`, `text/csv`, `application/json`
-- **Processing**: Sent as a text block containing `uBase64File` as is
+- **Processing**: Sent as a text block with the raw text (both the older `CreateRequest` and conversations)
 
 In a conversation, other types are skipped. The older `CreateRequest` raises `DFERR_PROGRAM` "Unknown attachment type" for them.
 
@@ -548,7 +548,7 @@ End_Procedure
 - Extended thinking isn't configured by the class (there is no thinking property). Thinking blocks returned by Claude are kept on replay through `ucProviderJson`.
 - With extended thinking, Claude doesn't support a forced `tool_choice` (`any`/`tool`). The class doesn't fall back to `auto` automatically.
 - `stop_reason: "max_tokens"` can cut off a `tool_use` block; such a turn is `AI_STOP_MAX_TOKENS` and the tools are not run.
-- Text attachments are sent as the content of `uBase64File` as is. `CreateAttachment` base64-encodes every file, so a text file attached that way reaches Claude as base64 text. Put plain text in `uBase64File` for text types.
+- Text attachments are sent as text. On DataFlex 19.1, non-ASCII characters in UTF-8 text files may not come through unchanged (OEM strings).
 - The older `CreateClaudeApiRequest` sends `"type":"base64"` together with a `file_id` when `sFileID` is set; the conversation builder correctly sends `"type":"file"`. Use `Chat` for Files API attachments.
 - `ClaudeFileList` is declared `Returns tClaudeModelList` but returns a `tClaudeFileList` value.
 - Streaming and server tools (`pause_turn`) are not supported.

@@ -62,8 +62,9 @@ Class cClaudeRequest is a cJsonObject
                 //
                 // only attach document if we have a valid type
                 If (not(Err)) Begin
-                    // attach text attachments as... text 
-                    If (Left(Attachments[iDoc].sMimeType,4)='text') Begin
+                    // attach text attachments (text/*, application/json) as... text;
+                    //  CreateAttachment keeps their raw bytes in uBase64File
+                    If (Left(Attachments[iDoc].sMimeType,4)='text' or Attachments[iDoc].sMimeType='application/json') Begin
                         Get Create (RefClass(cJsonObject)) to hoText
                         Send InitializeJsonType of hoText jsonTypeObject
                         

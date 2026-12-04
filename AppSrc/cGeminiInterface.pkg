@@ -23,12 +23,24 @@ Class cGeminiInterface is a cAIInterface
         End_Object
     End_Procedure
 
+    // The API key is sent in the x-goog-api-key header, never in the URL, so it
+    // doesn't end up in psLastRequestUrl or in transfer error texts
     Procedure AddStandardHeaders 
         Integer iRetVal 
         Set pbClearHeaders to False
         Send ClearHeaders
         Set psContentTypeSent to "application/json"
+        Get AddHeader "x-goog-api-key" (psApiKey(Self)) to iRetVal
     End_Procedure
+
+    // request paths (without the API key)
+    Function GenerateContentPath Returns String
+        Function_Return ("v1beta/" + psModelId(Self) + ":generateContent")
+    End_Function
+
+    Function ModelListPath Returns String
+        Function_Return "v1beta/models"
+    End_Function
 
     // send the request to the AI and return a JSON object containing its response 
     Function MakeRequestJSON Handle hoRequest Returns Handle
@@ -37,9 +49,8 @@ Class cGeminiInterface is a cAIInterface
         Boolean bOk
 
         If (CheckApiKeyExists(Self)) Begin
-            // Construct the full URL with the model ID and API key
-             Move ("v1beta/" + psModelId(Self) + ":generateContent?key=" + psApiKey(Self)) to sUrl
-            // Move ("v1beta/models/" + psModelId(Self) + ":generateContent?key=" + psApiKey(Self)) to sUrl
+            // the model ID is in the path; the API key goes in a header (AddStandardHeaders)
+            Get GenerateContentPath to sUrl
 
             Send AddStandardHeaders
             
@@ -92,8 +103,8 @@ Class cGeminiInterface is a cAIInterface
                 // Add required headers for the API call
                 Send AddStandardHeaders
             
-                // Construct the full URL with the API key
-                Get HttpGetJson (psHost(Self)) ("/v1beta/models?key=" + psApiKey(Self)) (&bOk) to hoResponse
+                // the API key goes in a header (AddStandardHeaders), not in the URL
+                Get HttpGetJson (psHost(Self)) (ModelListPath(Self)) (&bOk) to hoResponse
         
                 // Check for a successful transfer
                 If (not(bOk)) Begin
@@ -147,11 +158,19 @@ Class cGeminiInterface is a cAIInterface
 
         // Convert the attachments into Gemini parts and add them to the parts array
         Move (SizeOfArray(Attachments)-1) to iAttachmentCount
+        //  text/* and application/json (raw text from CreateAttachment) become text
+        //  parts; everything else is base64 inlineData
         For i from 0 to iAttachmentCount
             Move "user" to aParts[i+1].sRole
-            Move "inlineData" to aParts[i+1].sPartType
-            Move Attachments[i].sMimeType to aParts[i+1].sMimeType
-            Move (UCharArrayToString(Attachments[i].uBase64File)) to aParts[i+1].sData
+            If (Left(Attachments[i].sMimeType,4)='text' or Attachments[i].sMimeType='application/json') Begin
+                Move "text" to aParts[i+1].sPartType
+                Move (UCharArrayToString(Attachments[i].uBase64File)) to aParts[i+1].sText
+            End
+            Else Begin
+                Move "inlineData" to aParts[i+1].sPartType
+                Move Attachments[i].sMimeType to aParts[i+1].sMimeType
+                Move (UCharArrayToString(Attachments[i].uBase64File)) to aParts[i+1].sData
+            End
         Loop
 
         // Call the cGeminiRequest object's function to build the JSON request

@@ -274,6 +274,31 @@ Class cFakeGemini is a cGeminiInterface
 
 End_Class
 
+// records the headers AddStandardHeaders adds (no network). Only a fake key is
+// used in the test, and header values are never written to the output.
+Class cGeminiHeaderProbe is a cGeminiInterface
+
+    Procedure Construct_Object
+        Forward Send Construct_Object
+        Property String[] paHeaderNames
+        Property String[] paHeaderValues
+    End_Procedure
+
+    Function AddHeader String sHeader String sValue Returns Integer
+        String[] aNames aValues
+        Integer iRetVal
+        Get paHeaderNames to aNames
+        Get paHeaderValues to aValues
+        Move sHeader to aNames[SizeOfArray(aNames)]
+        Move sValue to aValues[SizeOfArray(aValues)]
+        Set paHeaderNames to aNames
+        Set paHeaderValues to aValues
+        Forward Get AddHeader sHeader sValue to iRetVal
+        Function_Return iRetVal
+    End_Function
+
+End_Class
+
 Class cFakeGrok is a cGrokInterface
 
     Procedure Construct_Object
@@ -398,6 +423,10 @@ End_Object
 Object oFakeGemini is a cFakeGemini
     Set pbSilentErrors to True
     Set phoToolSet to oLoopTools
+End_Object
+
+Object oGeminiProbe is a cGeminiHeaderProbe
+    Set pbSilentErrors to True
 End_Object
 
 Object oDialogue is a cAIDialogue
@@ -710,6 +739,40 @@ Procedure TestGeminiRequest
          '{"role":"model","parts":[{"functionCall":{"name":"get_weather","args":{"city":"Paris"}}},{"functionCall":{"name":"get_weather","args":{"city":"Oslo"}}}]},' + ;
          '{"role":"user","parts":[{"functionResponse":{"name":"get_weather","response":{"result":{"temperature":12}}}},{"functionResponse":{"name":"get_weather","response":{"result":"service down"}}}]}],' + ;
          '"model":"models/test"}')
+End_Procedure
+
+// the Gemini API key goes in the x-goog-api-key header, never in the URL
+Procedure TestGeminiKeyHeader
+    String[] aEmpty aNames aValues
+    String sPath
+    Integer i iFound
+    Handle hoAI
+
+    Move oGeminiProbe to hoAI
+    Set psApiKey of hoAI to "TEST-KEY-123"
+    Set psModelId of hoAI to "models/test-model"
+    Set paHeaderNames of hoAI to aEmpty
+    Set paHeaderValues of hoAI to aEmpty
+    Send AddStandardHeaders of hoAI
+    Get paHeaderNames of hoAI to aNames
+    Get paHeaderValues of hoAI to aValues
+    Move -1 to iFound
+    For i from 0 to (SizeOfArray(aNames)-1)
+        If (Lowercase(aNames[i])="x-goog-api-key") Move i to iFound
+    Loop
+    Send Check "gemini key: x-goog-api-key header added" (iFound>=0)
+    If (iFound>=0) Send Check "gemini key: header holds psApiKey" (aValues[iFound]="TEST-KEY-123")
+    Else Send Check "gemini key: header holds psApiKey" False
+
+    Get GenerateContentPath of hoAI to sPath
+    Send CheckEq "gemini key: generateContent path" sPath "v1beta/models/test-model:generateContent"
+    Send Check "gemini key: no key in generateContent path" (Pos("key=",Lowercase(sPath))=0 and Pos("TEST-KEY",sPath)=0)
+    Get ModelListPath of hoAI to sPath
+    Send CheckEq "gemini key: model list path" sPath "v1beta/models"
+    Send Check "gemini key: no key in model list path" (Pos("key=",Lowercase(sPath))=0 and Pos("TEST-KEY",sPath)=0)
+
+    Send ClearHeaders of hoAI
+    Set psApiKey of hoAI to ""
 End_Procedure
 
 Procedure TestClaudeRequest
@@ -1768,6 +1831,81 @@ Procedure TestModelDefaults
     Send Check "grok: max_tokens, no effort" (Pos('"max_tokens":',sReq)>0 and Pos('reasoning_effort',sReq)=0)
 End_Procedure
 
+// writes sText (ASCII) to a new file in %TEMP%; returns the path
+Function WriteTempFile String sName String sText Returns String
+    String sPath
+    Get_Environment "TEMP" to sPath
+    If (sPath='') Get_Current_Directory to sPath
+    Move (sPath+"\"+sName) to sPath
+    // the results file is on the default output channel: close it, write the
+    // temp file, then reopen the results file for appending. (Naming another
+    // channel would make that channel the default for later Writeln calls.)
+    Close_Output
+    Direct_Output ("BINARY:"+sPath)
+    Write sText
+    Close_Output
+    Append_Output "DTAIOfflineTests.txt"
+    Function_Return sPath
+End_Function
+
+// CreateAttachment: raw text for text/JSON, base64 otherwise; bForceBase64 = all base64
+Procedure TestCreateAttachment
+    String sTxt sJson sPng sReq
+    tAIAttachment Att
+    tAIAttachment[] aAtt
+    Handle hoReq
+
+    Get WriteTempFile "dtai_att_test.txt" "hello text" to sTxt
+    Get WriteTempFile "dtai_att_test.json" '{"a":1}' to sJson
+    Get WriteTempFile "dtai_att_test.png" "PNGDATA" to sPng
+
+    Get CreateAttachment of ghoGeminiAI sTxt to Att
+    Send CheckEq "attach: txt mime" Att.sMimeType "text/plain"
+    Send CheckEq "attach: txt raw by default" (UCharArrayToString(Att.uBase64File)) "hello text"
+    Get CreateAttachment of ghoGeminiAI sTxt False to Att
+    Send CheckEq "attach: txt raw with False" (UCharArrayToString(Att.uBase64File)) "hello text"
+    Get CreateAttachment of ghoGeminiAI sTxt True to Att
+    Send CheckEq "attach: txt base64 with True" (UCharArrayToString(Att.uBase64File)) "aGVsbG8gdGV4dA=="
+    Get CreateAttachment of ghoGeminiAI sJson to Att
+    Send CheckEq "attach: json mime" Att.sMimeType "application/json"
+    Send CheckEq "attach: json raw by default" (UCharArrayToString(Att.uBase64File)) '{"a":1}'
+    Get CreateAttachment of ghoGeminiAI sPng to Att
+    Send CheckEq "attach: png base64 by default" (UCharArrayToString(Att.uBase64File)) "UE5HREFUQQ=="
+    Get CreateAttachment of ghoGeminiAI sPng True to Att
+    Send CheckEq "attach: png base64 with True" (UCharArrayToString(Att.uBase64File)) "UE5HREFUQQ=="
+
+    // older single-request builders send the text as text, the image as base64
+    Get CreateAttachment of ghoGeminiAI sTxt to aAtt[0]
+    Get CreateAttachment of ghoGeminiAI sPng to aAtt[1]
+    Get CreateRequest of ghoGeminiAI "Q" aAtt to hoReq
+    Set peWhiteSpace of hoReq to jpWhitespace_Plain
+    Get Stringify of hoReq to sReq
+    Send Destroy of hoReq
+    Move (Replaces("\/",sReq,"/")) to sReq
+    Send Check "attach: gemini old request: text part" (Pos('{"text":"hello text"}',sReq)>0)
+    Send Check "attach: gemini old request: image inlineData" (Pos('"data":"UE5HREFUQQ=="',sReq)>0 and Pos('aGVsbG8',sReq)=0)
+
+    Get CreateRequest of ghoChatGPTAI "Q" aAtt to hoReq
+    Set peWhiteSpace of hoReq to jpWhitespace_Plain
+    Get Stringify of hoReq to sReq
+    Send Destroy of hoReq
+    Move (Replaces("\/",sReq,"/")) to sReq
+    Send Check "attach: chatgpt old request: real text" (Pos('Attachment (text/plain): hello text',sReq)>0)
+
+    Move (ResizeArray(aAtt,0)) to aAtt
+    Get CreateAttachment of ghoClaudeAI sJson to aAtt[0]
+    Get CreateRequest of ghoClaudeAI "Q" aAtt to hoReq
+    Set peWhiteSpace of hoReq to jpWhitespace_Plain
+    Get Stringify of hoReq to sReq
+    Send Destroy of hoReq
+    Move (Replaces("\/",sReq,"/")) to sReq
+    Send Check "attach: claude old request: json as text block" (Pos('\"a\":1',sReq)>0 and Pos('"source"',sReq)=0)
+
+    EraseFile sTxt
+    EraseFile sJson
+    EraseFile sPng
+End_Procedure
+
 Procedure RunTests
     Move 0 to giPass
     Move 0 to giFail
@@ -1779,6 +1917,7 @@ Procedure RunTests
     Send TestConversation
     Send TestSilentErrors
     Send TestGeminiRequest
+    Send TestGeminiKeyHeader
     Send TestClaudeRequest
     Send TestClaudeParse
     Send TestToolLoop
@@ -1794,6 +1933,7 @@ Procedure RunTests
     Send TestGeminiLoop
     Send TestPendingPerConversation
     Send TestModelDefaults
+    Send TestCreateAttachment
     Writeln ("TOTAL pass=" + String(giPass) + " fail=" + String(giFail))
     Close_Output
 End_Procedure

@@ -280,7 +280,8 @@ Class cDocuPipeClient is a cdtJsonHttpTransfer
         File_Exist sFilePath bExist
         If (not(bExist)) Function_Return 0
 
-        Get CreateAttachment sFilePath to Attachment
+        // True: DocuPipe wants every file base64-encoded, text and JSON too
+        Get CreateAttachment sFilePath True to Attachment
 
         Get Create (RefClass(cJsonObject)) to hoFile
         Send InitializeJsonType of hoFile jsonTypeObject

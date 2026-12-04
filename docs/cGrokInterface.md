@@ -205,7 +205,7 @@ From the source and `tool_calls_plan.md`:
 - `ModelList` reads the list into `tClaudeModel` structs, so `created` and `owned_by` are not filled.
 - With `pbSilentErrors` False, a `text/plain` failure shows two boxes: the text, then the transfer error.
 - `piMaxTokens` defaults to 256000; lower it if a model rejects that value.
-- Text attachments are sent as the content of `uBase64File` as is; put plain text there for text types.
+- Text attachments are sent as text. On DataFlex 19.1, non-ASCII characters in UTF-8 text files may not come through unchanged (OEM strings).
 - Streaming and the Responses API are not supported.
 
 ## Related Classes

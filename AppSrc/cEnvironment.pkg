@@ -28,7 +28,7 @@ Class cEnvironment is a cObject
         String[][2] asEnv
         Boolean bExist
         Handle hoWorkspace
-        Integer i iCnt
+        Integer i iCnt iPos
         
         Get phoWorkspace of ghoApplication to hoWorkspace
         Get psProgram of ghoApplication to sProgram
@@ -45,8 +45,9 @@ Class cEnvironment is a cObject
             Close_Input
 
             For i from 0 to (SizeOfArray(asEnv)-1)
-                Move (StrSplitToArray(asEnv[i][0],'=')) to asEnv[i]
-                Move (Lowercase(asEnv[i][0])) to asEnv[i][0]
+                Move (Pos('=',asEnv[i][0])) to iPos
+                Move (Mid(asEnv[i][0],Length(asEnv[i][0]),iPos+1)) to asEnv[i][1]        
+                Move (Lowercase(left(asEnv[i][0],iPos-1))) to asEnv[i][0]
             Loop
         End
         

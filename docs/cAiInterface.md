@@ -114,7 +114,22 @@ Clears the last error, then reports `AI_ERR_NO_API_KEY` ("Error API Key is not s
 #### `HttpPostJson String sHost String sFilePath Handle hoJsonRequest Boolean ByRef bOk Returns Handle`
 Augmented to record `pLastCallStats`.
 
-Inherited helpers used by the subclasses include `SetTimeout Integer iSeconds` (sets the WinINet receive timeout, process-wide), `DataReceived`, `psJsonTransferStatus`, `RemoveNullMembers` and, from the mixins, `Markdown2Html`, `ExtractJSON`, `MimeType` and `CreateAttachment String sFilename Returns tAIAttachment` (reads a file and base64-encodes it).
+Inherited helpers used by the subclasses include `SetTimeout Integer iSeconds` (sets the WinINet receive timeout, process-wide), `DataReceived`, `psJsonTransferStatus`, `RemoveNullMembers` and, from the mixins, `Markdown2Html`, `ExtractJSON`, `MimeType` and `CreateAttachment` (see below).
+
+### Attachments
+
+#### `CreateAttachment String sFilename [Boolean bForceBase64] Returns tAIAttachment`
+From `cBase64Attachment_mixin`. Reads a file and sets `sMimeType` from the extension (`MimeType`).
+
+- `bForceBase64` omitted or False: `text/*` (`.txt`, `.csv`, `.md`) and `application/json` files keep their raw bytes in `uBase64File`, with a UTF-8 byte order mark removed. Every provider request builder sends them as real text. Every other file (images, PDFs, …) is base64-encoded.
+- `bForceBase64` True: every file is base64-encoded. DocuPipe uploads (`cDocuPipeClient`) pass True. Don't send such text attachments to an AI provider; the model would get base64 text.
+
+The parameter is read only when it is passed (`num_arguments>1`). The argument size is only ever raised for the encoding, never lowered.
+
+On DataFlex 19.1 strings are OEM, so non-ASCII characters in a UTF-8 text file may not come through unchanged; keep text attachments ASCII there, or pass `True` to send base64.
+
+#### `IsTextMimeType String sMimeType Returns Boolean`
+True for `text/*` and `application/json`.
 
 ### Silent errors
 
@@ -290,7 +305,7 @@ All are in `AppSrc\ai.h`.
 
 ```dataflex
 Struct tAIAttachment
-    UChar[] uBase64File     // base64 file content
+    UChar[] uBase64File     // base64 file content; raw text for text/* and application/json
     String  sMimeType
     String  sFileID         // provider file id / URI (Claude Files API, Gemini fileData)
     String  sDescription    // UI only, not sent

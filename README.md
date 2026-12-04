@@ -1,5 +1,7 @@
 # Datatech AI Library (DTAI)
 
+For the DFSQL command line utility that connects SQL Server tables and views to a DataFlex workspace, see [docs/DFSQL.md](docs/DFSQL.md).
+
 Version 0.1
 
 This is a library intended to provide a standard interface for sending text prompts to AIs and receiving text responses back.  

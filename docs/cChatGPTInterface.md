@@ -78,7 +78,7 @@ Sends a request to `v1/chat/completions` and returns the response JSON handle (t
 Sends a request built by `CreateRequest` and returns the unified response (`sText`, `eStopReason`, `Usage`). Stores the request and response JSON in `psModelRequestJson`/`psModelResponseJson`. On failure `eStopReason` is `AI_STOP_ERROR`.
 
 #### `CreateRequest String sPrompt tAIAttachment[] Attachments Returns Handle`
-Builds a single-prompt request (the older API) with `ConstructRequest` of `oChatGPTRequest`: the prompt as a user message, and each attachment as one more user message with the text `"Attachment (<mime type>): <uBase64File>"`. Images and PDFs are therefore sent as base64 text, not as image or file parts; use `Chat` for real image and PDF parts. No system prompt is sent.
+Builds a single-prompt request (the older API) with `ConstructRequest` of `oChatGPTRequest`: the prompt as a user message, and each attachment as one more user message with the text `"Attachment (<mime type>): <uBase64File>"`. Text and JSON attachments from `CreateAttachment` arrive as their real text; images and PDFs are sent as base64 text, not as image or file parts, so use `Chat` for real image and PDF parts. No system prompt is sent.
 
 #### `CreateChatCompletion String sModel tChatGPTMessage[] Messages Integer iMaxTokens String sTemperature Returns tChatGPTResponse`
 An older direct call with `tChatGPTMessage` structs (`role`, `content`). It uses its own request object, applies `max_completion_tokens` and `psReasoningEffort` for reasoning models, and reports transfer errors. It doesn't check the API key or an `error` object in the response.
@@ -123,7 +123,7 @@ How the neutral conversation maps to Chat Completions (`cChatGPTRequest.Construc
 |---|---|
 | System prompt | First message `{"role":"system","content":...}`, only when not blank |
 | User message without attachments | `{"role":"user","content":"<text>"}` |
-| User message with attachments | `content` is an array of parts: `text`; `image/*` as `{"type":"image_url","image_url":{"url":"data:<mime>;base64,..."}}`; `application/pdf` as `{"type":"file","file":{"filename":"document.pdf","file_data":"data:application/pdf;base64,..."}}`; `text/*` and `application/json` as a text part with `uBase64File` as is. Other types and `sFileID` attachments are skipped. |
+| User message with attachments | `content` is an array of parts: `text`; `image/*` as `{"type":"image_url","image_url":{"url":"data:<mime>;base64,..."}}`; `application/pdf` as `{"type":"file","file":{"filename":"document.pdf","file_data":"data:application/pdf;base64,..."}}`; `text/*` and `application/json` as a text part with the raw text from `uBase64File`. Other types and `sFileID` attachments are skipped. |
 | Assistant turn | Rebuilt from the neutral form: `content` (text) and `tool_calls` `[{"id","type":"function","function":{"name","arguments"}}]`. `arguments` is a JSON string. |
 | Tool results | One `{"role":"tool","tool_call_id":...,"content":...}` message per result. Error results are sent as `{"error":"<message>"}`, because tool messages have no error flag. |
 | `tAIToolDefinition` | `{"type":"function","function":{"name","description","parameters"}}`, plus `"strict": true` when `bStrict`. A blank or invalid schema becomes `{"type":"object","properties":{}}`. |
@@ -232,9 +232,9 @@ All errors go through `ReportAIError` (see [cAiInterface](cAiInterface.md#silent
 
 - Only Chat Completions is used. The Responses API (`v1/responses`) is a later item in `tool_calls_plan.md`.
 - `psTemperature` isn't sent.
-- `CreateRequest` sends attachments as base64 text in extra user messages.
+- `CreateRequest` sends attachments as text in extra user messages (images and PDFs as base64 text).
 - In a conversation, attachments with an `sFileID` (OpenAI file ids) and types other than images, PDFs, text and JSON are skipped.
-- Text attachments are sent as the content of `uBase64File` as is; `CreateAttachment` base64-encodes, so put plain text there for text types.
+- Text attachments are sent as text. On DataFlex 19.1, non-ASCII characters in UTF-8 text files may not come through unchanged (OEM strings).
 - `strict: true` needs `additionalProperties: false` and every property in `required`; leave `bStrict` False unless the schema follows those rules.
 - `IsReasoningModel` is a name rule; override it for models it gets wrong.
 - Streaming is not supported.

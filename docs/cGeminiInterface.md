@@ -69,10 +69,10 @@ A global instance `ghoGeminiAI` is created by `geminiai.pkg` (object `oGeminiAI`
 ### Public Methods
 
 #### `AddStandardHeaders`
-Clears the headers and sets `psContentTypeSent` to `"application/json"`. The API key is not a header; it is sent in the URL.
+Clears the headers, sets `psContentTypeSent` to `"application/json"` and adds the `x-goog-api-key` header with `psApiKey`. The key is never part of a URL, so it doesn't appear in `psLastRequestUrl`, in `psJsonTransferStatus` or in transfer error texts. Headers are not written to `psModelRequestJson`, `psModelResponseJson` or `paToolLoopLog`.
 
 #### `MakeRequestJSON Handle hoRequest Returns Handle`
-Posts to `v1beta/<psModelId>:generateContent?key=<psApiKey>` and returns the response JSON handle (the caller destroys it), or 0.
+Posts to `GenerateContentPath` (`v1beta/<psModelId>:generateContent`), with the key in the `x-goog-api-key` header, and returns the response JSON handle (the caller destroys it), or 0.
 
 **Error Handling:**
 - Checks the API key first (`AI_ERR_NO_API_KEY`)
@@ -85,10 +85,16 @@ Posts to `v1beta/<psModelId>:generateContent?key=<psApiKey>` and returns the res
 Sends a request built by `CreateRequest` and returns the unified response. Stores the request and response JSON in `psModelRequestJson`/`psModelResponseJson`. On failure `eStopReason` is `AI_STOP_ERROR`.
 
 #### `CreateRequest String sPrompt tAIAttachment[] Attachments Returns Handle`
-Builds a single-prompt request (the older API) with `CreateGeminiApiJsonRequest`: a text part, and each attachment as an `inlineData` part (`mimeType`, base64 `data`), all in one user content. No system instruction is sent.
+Builds a single-prompt request (the older API) with `CreateGeminiApiJsonRequest`: a text part, then each attachment in the same user content: `text/*` and `application/json` as a `text` part with the raw text, everything else as an `inlineData` part (`mimeType`, base64 `data`). No system instruction is sent.
 
 #### `ModelList Returns tAIModel[]`
-Calls `v1beta/models?key=…`. `id` is the model `name` (for example `models/gemini-3.8-flash`) and `display_name` the `displayName`. Cached in `paModels`.
+Calls `ModelListPath` (`v1beta/models`), with the key in the `x-goog-api-key` header. `id` is the model `name` (for example `models/gemini-3.8-flash`) and `display_name` the `displayName`. Cached in `paModels`.
+
+#### `GenerateContentPath Returns String`
+The `generateContent` path for `psModelId`: `"v1beta/" + psModelId + ":generateContent"`. It holds no API key.
+
+#### `ModelListPath Returns String`
+The model list path, `"v1beta/models"`. It holds no API key.
 
 #### `ProviderName Returns String`
 Returns `"gemini"`.
@@ -138,7 +144,7 @@ How the neutral conversation maps to `generateContent` (`cGeminiRequest.CreateGe
 
 Attachments in a conversation:
 
-- `text/*` and `application/json`: a `text` part with `uBase64File` as is;
+- `text/*` and `application/json`: a `text` part with the raw text from `uBase64File`;
 - with `sFileID` set: `{"fileData": {"mimeType", "fileUri": sFileID}}`;
 - otherwise: `{"inlineData": {"mimeType", "data"}}` with the base64 content.
 
@@ -217,7 +223,7 @@ The key is read from `ghoEnvironment` with the name `'gemini-api-key'` when the 
 2. Set the Windows environment variable `gemini-api-key`, or
 3. `Set psApiKey of ghoGeminiAI to sKey` from your own settings.
 
-Never put API keys in source code. Because the key is part of the request URL, also keep it out of logs (see [Known Limitations](#known-limitations)).
+Never put API keys in source code. Every request sends the key in the `x-goog-api-key` header (`AddStandardHeaders`), not in the URL.
 
 ## Error Handling
 
@@ -225,11 +231,10 @@ All errors go through `ReportAIError` (see [cAiInterface](cAiInterface.md#silent
 
 ## Known Limitations
 
-- The API key is sent in the URL query string (`?key=`), not in the `x-goog-api-key` header. `cdtJsonHttpTransfer` stores the URL with the key in `psLastRequestUrl`, and `psJsonTransferStatus` would include it in its text.
 - `pbParallelToolCalls` is ignored.
 - `bStrict` on tool definitions isn't used; Gemini's `VALIDATED` mode isn't supported.
 - The older `CreateRequest` ignores `piMaxTokens`. It only sends `generationConfig` when `pGenerationConfig.iMaxOutputTokens` is above 0, and then also sends `temperature`, `topP` and `topK`, even when they are 0. It also adds a `"model"` member to the body.
-- Text attachments are sent as the content of `uBase64File` as is; put plain text there for text types.
+- Text attachments are sent as text. On DataFlex 19.1, non-ASCII characters in UTF-8 text files may not come through unchanged (OEM strings).
 - Generated call ids (`gemini-call-<n>`) are never sent back; results are matched by name and order.
 - Streaming is not supported.
 

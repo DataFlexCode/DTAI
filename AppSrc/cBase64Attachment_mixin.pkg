@@ -37,22 +37,54 @@ Class cBase64Attachment_mixin is a Mixin
         Function_Return sMimeType
     End_Function
     
-    Function CreateAttachment String sFilename Returns tAIAttachment
+    // True for MIME types whose content is sent to the AI as text
+    Function IsTextMimeType String sMimeType Returns Boolean
+        Move (Lowercase(sMimeType)) to sMimeType
+        Function_Return (Left(sMimeType,5)='text/' or sMimeType='application/json')
+    End_Function
+
+    // Reads a file into a tAIAttachment.
+    // bForceBase64 (optional, default False):
+    //   False - text/* and application/json files keep their raw bytes in uBase64File
+    //           (a UTF-8 byte order mark is removed), so the AI request builders send
+    //           the real text; all other files are base64-encoded
+    //   True  - every file is base64-encoded (DocuPipe uploads)
+    Function CreateAttachment String sFilename Boolean bForceBase64 Returns tAIAttachment
         tAIAttachment Attachment
         UChar[] uFilename
         Integer iSize
+        Boolean bBase64
         
+        Move False to bBase64
+        If (num_arguments>1) Move bForceBase64 to bBase64
+
         Direct_Input ("BINARY:"+sFilename)
         Read_Block uFilename -1
         Close_Input
-        // prior to DF 2022, need to set argument size, ignored for 2022+
-        Get_Argument_Size to iSize
-        Set_Argument_Size (SizeOfArray(uFilename)*1.4)
-
-        Get Base64EncodeUCharArray of oCharTranslate uFilename to Attachment.uBase64File
         Get MimeType sFilename to Attachment.sMimeType
 
-        Set_Argument_Size iSize
+        If (not(bBase64) and IsTextMimeType(Self,Attachment.sMimeType)) Begin
+            // raw text; drop a UTF-8 BOM (EF BB BF)
+            If (SizeOfArray(uFilename)>=3) Begin
+                If (uFilename[0]=239 and uFilename[1]=187 and uFilename[2]=191) Move (RemoveFromArray(RemoveFromArray(RemoveFromArray(uFilename,0),0),0)) to uFilename
+            End
+            Move uFilename to Attachment.uBase64File
+        End
+        Else Begin
+#IF (!@>=220)
+            Get Base64EncodeUCharArray of oCharTranslate uFilename to Attachment.uBase64File
+#ELSE 
+            // prior to DF 2022, need to set argument size, ignored for 2022+;
+            //  only ever raised (a small file must not lower it below the current size)
+            Get_Argument_Size to iSize
+            If ((SizeOfArray(uFilename)*1.4+1024)>iSize) Set_Argument_Size (SizeOfArray(uFilename)*1.4+1024)
+
+            Get Base64EncodeUCharArray of oCharTranslate uFilename to Attachment.uBase64File
+
+            Set_Argument_Size iSize
+            
+#ENDIF
+        End
 
         Function_Return Attachment
     End_Function

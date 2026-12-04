@@ -1,0 +1,406 @@
+// DFSQL: connect an existing SQL Server table or view to a workspace.
+// Usage: DFSQL.exe <workspace.ws> <connection-id|connection-string> <database> <table-or-view> [schema] [after-file-number] [logical-name] [--view]
+Use Windows.pkg
+Use cApplication.pkg
+Use cConnection.pkg
+Use Flexml.pkg
+Use cli.pkg
+Define CR_LF for (Character(13)+Character(10))
+
+External_Function DFSQL_GetStdHandle "GetStdHandle" kernel32.dll Integer iHandle Returns Handle
+External_Function DFSQL_AttachConsole "AttachConsole" kernel32.dll Integer iProcessId Returns Integer
+External_Function DFSQL_WriteFile "WriteFile" kernel32.dll Handle hFile Pointer pText Integer iLength Pointer pWritten Handle hOverlapped Returns Integer
+External_Function DFSQL_ExitProcess "ExitProcess" kernel32.dll Integer iCode Returns Integer
+
+Procedure DFSQL_Print String sText
+    Handle hOut
+    Integer iWritten iResult
+    Move (DFSQL_GetStdHandle(-11)) to hOut
+    If (hOut <> 0 and hOut <> -1) Begin
+        Move (sText + Character(13) + Character(10)) to sText
+        Move (DFSQL_WriteFile(hOut, AddressOf(sText), Length(sText), AddressOf(iWritten), 0)) to iResult
+    End
+End_Procedure
+
+Object oApplication is a cApplication
+    Set psAutoOpenWorkspace to ""
+    Object oConnection is a cConnection
+        Set pbAutoConnect to False
+        Use LoginEncryption.pkg
+    End_Object
+End_Object
+
+Object oDFSQLErrorHandler is a cBaseErrorHandler
+    Procedure Error_Report Integer iErrNum Integer iErrLine String sErrText
+        Integer iResult
+        Send DFSQL_Print ("DFSQL: DataFlex error " + String(iErrNum) + " at line " + String(iErrLine) + ": " + sErrText)
+        Move (DFSQL_ExitProcess(1)) to iResult
+    End_Procedure
+End_Object
+
+Function DFSQL_IsName String sName Integer iMax Returns Boolean
+    Integer i iChar
+    If (sName = "" or Length(sName) > iMax) Function_Return False
+    Move (Ascii(Left(sName, 1))) to iChar
+    If (iChar >= 48 and iChar <= 57) Function_Return False
+    For i from 1 to (Length(sName))
+        Move (Ascii(Mid(sName, 1, i))) to iChar
+        If (iChar < 48 or (iChar > 57 and iChar < 65) or (iChar > 90 and iChar <> 95 and iChar < 97) or iChar > 122) Function_Return False
+    Loop
+    Function_Return True
+End_Function
+
+Function DFSQL_ConnectionDatabase String sConnection Returns String
+    String sUpper sValue
+    Integer iStart iEnd
+    Move (Uppercase(sConnection)) to sUpper
+    Move (Pos("DATABASE=", sUpper)) to iStart
+    If (iStart = 0) Function_Return ""
+    Move (Mid(sConnection, Length(sConnection), iStart + 9)) to sValue
+    Move (Pos(";", sValue)) to iEnd
+    If (iEnd > 0) Move (Left(sValue, iEnd - 1)) to sValue
+    Function_Return (Trim(sValue))
+End_Function
+
+Function DFSQL_IsIdentifierField String sField Returns Boolean
+    String sName
+    Move (Lowercase(sField)) to sName
+    If (sName = "id" or sName = "identifier") Function_Return True
+    If (sName = 'acctnum') Function_Return True
+    If (sName = 'ctrlnum') Function_Return True
+    If (sName = 'controlnumber') Function_Return True
+    If (Right(sName, 3) = "_id") Function_Return True
+    If (Right(sName, 4) = "_num") Function_Return True
+    If (Right(sName, 7) = "_number") Function_Return True
+    Function_Return False
+End_Function
+
+Function DFSQL_ReadEncryptionKey String sKeyFile Returns String
+    String sLine sValue sQuote
+    String sPrefix
+    Move "SET PSENCRYPTPASSWORD TO " to sPrefix
+    Direct_Input sKeyFile
+    While (not(SeqEof))
+        Readln sLine
+        Move (Trim(sLine)) to sLine
+        If (Uppercase(Left(sLine, Length(sPrefix))) = sPrefix) Begin
+            Move (Trim(Mid(sLine, Length(sLine), Length(sPrefix) + 1))) to sValue
+            Move (Left(sValue, 1)) to sQuote
+            If ((sQuote = '"' or sQuote = "'") and Right(sValue, 1) = sQuote and Length(sValue) > 2) Begin
+                Close_Input
+                Function_Return (Mid(sValue, Length(sValue) - 2, 2))
+            End
+        End
+    Loop
+    Close_Input
+    Function_Return ""
+End_Function
+
+Procedure DFSQL_Fail String sMessage
+    Integer iResult
+    Send DFSQL_Print ("DFSQL: " + sMessage)
+    Move (DFSQL_ExitProcess(1)) to iResult
+End_Procedure
+
+Function DFSQL_SQLObjectType Handle iFile String sSchema String sTable Returns String
+    Handle hoConnection hoStatement
+    Integer iFound
+    String sSQL sType
+    Get SQLConnectionByTable of (oConnection(oApplication)) iFile to hoConnection
+    If (hoConnection = 0) Send DFSQL_Fail "cannot inspect SQL object type"
+    Get SQLOpen of hoConnection to hoStatement
+    If (hoStatement = 0) Send DFSQL_Fail "cannot open SQL metadata statement"
+    // Names have already been restricted to letters, digits and underscores.
+    Move ("SELECT o.type FROM sys.objects o JOIN sys.schemas s ON s.schema_id = o.schema_id WHERE s.name = '" + sSchema + "' AND o.name = '" + sTable + "' AND o.type IN ('U', 'V')") to sSQL
+    Send SQLExecDirect of hoStatement sSQL
+    If (Err) Send DFSQL_Fail "cannot query SQL object type"
+    Get SQLFetch of hoStatement to iFound
+    If (iFound <> 0) Get SQLColumnValue of hoStatement 1 to sType
+    Send SQLClose of hoStatement
+    Send SQLDisconnect of hoConnection
+    Function_Return (Trim(sType))
+End_Function
+
+Procedure DFSQL_Run
+    Handle hoCmd hoWs hoXml hoRoot hoTables hoTable hoDDs hoDD hoIni
+    Handle iFile iNext iUsed
+    Integer iArgs iAfter iResult iArg iOptional iIndex iLastIndex iField iFieldCount iRecnumField iIdentifierField iIndexCount
+    String sWorkspace sConnection sDatabase sTable sSchema sLogical sClass sDDFile
+    String sData sDDSrc sAppSrc sKeyFile sKey sInt sFD sXml sServer sExisting sTest sIni sId sConfigured sIndexName sFieldName sIdentifierName sDisabled sObjectType
+    Boolean bExists bView bViewRequested bName
+
+    // A DataFlex GUI executable does not automatically inherit the calling
+    // terminal's console. Keep an inherited redirected stdout handle intact.
+    Move (DFSQL_AttachConsole(-1)) to iResult
+    Get phoCommandLine of oApplication to hoCmd
+    Get CountOfArgs of hoCmd to iArgs
+    If (iArgs < 4 or iArgs > 8) Begin
+        Send DFSQL_Print "Usage: DFSQL.exe <workspace.ws> <connection-id|connection-string> <database> <table-or-view> [schema] [after-file-number] [logical-name] [--view]"
+        Move (DFSQL_ExitProcess(2)) to iResult
+    End
+    Get Argument of hoCmd 1 to sWorkspace
+    Get Argument of hoCmd 2 to sConnection
+    Get Argument of hoCmd 3 to sDatabase
+    Get Argument of hoCmd 4 to sTable
+    Move "dbo" to sSchema
+    Move sTable to sLogical
+    Move 0 to iAfter
+    For iArg from 5 to iArgs
+        Get Argument of hoCmd iArg to sTest
+        If (sTest = "--view") Move True to bViewRequested
+        Else Begin
+            Increment iOptional
+            If (iOptional = 1) Move sTest to sSchema
+            If (iOptional = 2) Begin
+                If (sTest <> "" and String(Integer(sTest)) <> sTest) Send DFSQL_Fail "after-file-number must be an integer"
+                Move (Integer(sTest)) to iAfter
+            End
+            If (iOptional = 3) Move sTest to sLogical
+            If (iOptional > 3) Send DFSQL_Fail "too many positional arguments"
+        End
+    Loop
+    If (Lowercase(Right(sWorkspace, 3)) <> ".ws") Send DFSQL_Fail "a .ws workspace file is required"
+    If (sConnection = "" or sDatabase = "") Send DFSQL_Fail "connection and database are required"
+    Get DFSQL_IsName sTable 128 to bName
+    If (not(bName)) Send DFSQL_Fail "table name must contain 1-128 letters, digits or underscores"
+    Get DFSQL_IsName sSchema 128 to bName
+    If (not(bName)) Send DFSQL_Fail "schema must contain 1-128 letters, digits or underscores"
+    Get DFSQL_IsName sLogical 31 to bName
+    If (not(bName)) Send DFSQL_Fail "logical name must be a DataFlex-safe identifier (1-31 letters, digits or underscores)"
+    If (iAfter < 0 or iAfter > 4094) Send DFSQL_Fail "after-file-number must be between 0 and 4094"
+
+    // A connection ID resolves against the workspace's DFConnId.ini. A raw
+    // server string is passed verbatim to MSSQLDRV; never echo credentials.
+    If (Pos("=", sConnection) > 0) Begin
+        Get DFSQL_ConnectionDatabase sConnection to sConfigured
+        If (sConfigured = "") Move (sConnection + ";DATABASE=" + sDatabase) to sConnection
+        Else If (Uppercase(sConfigured) <> Uppercase(sDatabase)) ;
+            Send DFSQL_Fail "database does not match the connection string"
+        Move sConnection to sServer
+    End
+    Else Move ("DFCONNID=" + sConnection) to sServer
+    If (Length("SERVER_NAME " + sServer) > 255) Send DFSQL_Fail "SERVER_NAME exceeds the INT line limit"
+
+    Get phoWorkspace of oApplication to hoWs
+    Get OpenWorkspaceFile of hoWs sWorkspace to iResult
+    If (iResult <> wsWorkspaceOpened) Send DFSQL_Fail "cannot open workspace"
+    Send DFSQL_Print ("Opened workspace " + sWorkspace)
+    Get psDataPath of hoWs to sData
+    Get psDdSrcPath of hoWs to sDDSrc
+    Get psAppSrcPath of hoWs to sAppSrc
+    Get psConnectionIni of hoWs to sIni
+    Get PathAtIndex of hoWs sData 1 to sData
+    Get PathAtIndex of hoWs sDDSrc 1 to sDDSrc
+    Get PathAtIndex of hoWs sAppSrc 1 to sAppSrc
+    If (sData = "" or sDDSrc = "") Send DFSQL_Fail "workspace needs DataPath and DDSrcPath"
+    If (Right(sData, 1) <> "\") Move (sData + "\") to sData
+    If (Right(sDDSrc, 1) <> "\") Move (sDDSrc + "\") to sDDSrc
+    If (Pos("=", sServer) = 9) Begin
+        If (sAppSrc <> "") Begin
+            If (Right(sAppSrc, 1) <> "\") Move (sAppSrc + "\") to sAppSrc
+            Move (sAppSrc + "LoginEncryptionKey.inc") to sKeyFile
+            File_Exist sKeyFile bExists
+            If bExists Begin
+                Get DFSQL_ReadEncryptionKey sKeyFile to sKey
+                If (sKey = "") Send DFSQL_Fail "workspace LoginEncryptionKey.inc has no valid psEncryptPassword assignment"
+                Set psEncryptPassword of ghoLoginEncryption to sKey
+                Send DFSQL_Print "Loaded workspace login encryption key"
+            End
+        End
+        If (sIni = "") Move (sData + "DFConnId.ini") to sIni
+        File_Exist sIni bExists
+        If (not(bExists)) Send DFSQL_Fail "workspace has no DFConnId.ini"
+        Get Create U_cIniFile to hoIni
+        Set psFilename of hoIni to sIni
+        Move "" to sConfigured
+        For iNext from 1 to 256
+            Move ("connection" + String(iNext)) to sTest
+            Get ReadString of hoIni sTest "id" "" to sId
+            If (Uppercase(sId) = Uppercase(sConnection)) Begin
+                Get ReadString of hoIni sTest "disabled" '' to sDisabled
+                If (sDisabled<>'yes') Begin
+                    Get ReadString of hoIni sTest "connection" "" to sConfigured
+                    Move 256 to iNext
+                End
+            End
+        Loop
+        Send Destroy of hoIni
+        If (sConfigured = "") Send DFSQL_Fail "connection ID not found in DFConnId.ini"
+        Get DFSQL_ConnectionDatabase sConfigured to sTest
+        If (Uppercase(sTest) <> Uppercase(sDatabase)) Send DFSQL_Fail ("database does not match the connection ID:"+CR_LF+sTest+CR_LF+sDatabase)
+        Send RegisterAllConnections of (oConnection(oApplication))
+        Send DFSQL_Print "Registered workspace SQL connections"
+    End
+    Move (sData + sLogical + ".int") to sInt
+    Move (sData + sLogical + ".fd") to sFD
+    Move (sDDSrc + "c" + sLogical + "DataDictionary.dd") to sDDFile
+    Move (sDDSrc + "DDClassList.xml") to sXml
+    Move ("c" + sLogical + "DataDictionary") to sClass
+    File_Exist sInt bExists
+    If bExists Send DFSQL_Fail "INT already exists"
+    File_Exist sFD bExists
+    If bExists Send DFSQL_Fail "FD already exists in Data"
+    File_Exist (sDDSrc + sLogical + ".fd") bExists
+    If bExists Send DFSQL_Fail "FD already exists in DDSrc"
+    File_Exist sDDFile bExists
+    If bExists Send DFSQL_Fail "DD already exists"
+    File_Exist sXml bExists
+    If (not(bExists)) Send DFSQL_Fail "DDClassList.xml does not exist"
+
+    Move 0 to iUsed
+    Repeat
+        Get_Attribute DF_FILE_NEXT_USED of iUsed to iUsed
+        If (iUsed > 0) Begin
+            Get_Attribute DF_FILE_LOGICAL_NAME of iUsed to sExisting
+            If (Uppercase(sExisting) = Uppercase(sLogical)) Send DFSQL_Fail "logical name already registered"
+            Get_Attribute DF_FILE_ROOT_NAME of iUsed to sExisting
+            If (Uppercase(sExisting) = Uppercase(sLogical + ".int")) Send DFSQL_Fail "INT already registered"
+        End
+    Until (iUsed = 0)
+    Get_Attribute DF_FILE_NEXT_EMPTY of iAfter to iFile
+    If (iFile = 0) Send DFSQL_Fail "no available filelist entry after requested number"
+    Send DFSQL_Print ("Selected filelist entry " + String(iFile))
+
+    // Preflight the XML before changing any workspace artifact.
+    Get Create U_cXMLDOMDocument to hoXml
+    Set psDocumentName of hoXml to sXml
+    Get LoadXMLDocument of hoXml to iResult
+    If (not(iResult)) Send DFSQL_Fail "DDClassList.xml is not valid XML"
+    Get DocumentElement of hoXml to hoRoot
+    Get FindNode of hoRoot "*[local-name()='Tables']" to hoTables
+    If (hoTables = 0) Send DFSQL_Fail "DDClassList.xml has no Tables element"
+    Send DFSQL_Print ("Validated DDClassList " + sXml)
+
+    Direct_Output sInt
+    Writeln "DRIVER_NAME MSSQLDRV"
+    Writeln ("SERVER_NAME " + sServer)
+    Writeln ("DATABASE_NAME " + sTable)
+    Writeln ("SCHEMA_NAME " + sSchema)
+    Close_Output
+    Send DFSQL_Print ("Created INT " + sInt)
+    // Open As validates the SQL object before adding a persistent filelist
+    // entry. The free file number is only used for this session.
+    Open sInt as iFile
+    Send DFSQL_Print ("Opened SQL object " + sSchema + "." + sTable)
+    Get DFSQL_SQLObjectType iFile sSchema sTable to sObjectType
+    If (sObjectType <> "U" and sObjectType <> "V") Send DFSQL_Fail "SQL object is not a visible table or view"
+    Move (sObjectType = "V") to bView
+    If (bViewRequested and not(bView)) Send DFSQL_Fail "--view was specified for a SQL table"
+    If bView Send DFSQL_Print "Detected SQL view"
+    Else Send DFSQL_Print "Detected SQL table"
+    Get_Attribute DF_FILE_NUMBER_FIELDS of iFile to iFieldCount
+    For iField from 1 to iFieldCount
+        Get_Attribute DF_FIELD_NAME of iFile iField to sFieldName
+        Send DFSQL_Print ("Reading column "*String(iField)*sFieldName)
+        If (Uppercase(sFieldName) = "RECNUM") Move iField to iRecnumField
+        If (iIdentifierField = 0) Begin
+            Get DFSQL_IsIdentifierField sFieldName to bName
+            If bName Begin
+                Move iField to iIdentifierField
+                Move sFieldName to sIdentifierName
+            End
+        End
+    Loop
+    Append_Output sInt
+    If (iRecnumField = 0) Begin
+        Writeln ""
+        Writeln "RECNUM_TABLE NO"
+    End
+    If bView Begin
+        If (iRecnumField > 0) Begin
+            Writeln ""
+            Writeln "INDEX_NUMBER 0"
+            Writeln ("INDEX_NAME " + sLogical + "000")
+            Writeln "INDEX_NUMBER_SEGMENTS 1"
+            Writeln ("INDEX_SEGMENT_FIELD " + String(iRecnumField))
+        End
+        Else Begin
+            If (iIdentifierField = 0) Send DFSQL_Fail "view has no RECNUM or identifier-like column for a client index"
+            Writeln ""
+            Writeln "INDEX_NUMBER 1"
+            Writeln ("INDEX_NAME " + sLogical + "_Client")
+            Writeln "INDEX_NUMBER_SEGMENTS 1"
+            Writeln ("INDEX_SEGMENT_FIELD " + String(iIdentifierField))
+        End
+        Move 1 to iIndexCount
+    End
+    Else Begin
+        If (iRecnumField > 0) Begin
+            Get_Attribute DF_INDEX_NAME of iFile 0 to sIndexName
+            If (sIndexName = "") Move (sLogical + "000") to sIndexName
+            Writeln ""
+            Writeln "INDEX_NUMBER 0"
+            Writeln ("INDEX_NAME " + sIndexName)
+            Increment iIndexCount
+        End
+        Get_Attribute DF_FILE_LAST_INDEX_NUMBER of iFile to iLastIndex
+        For iIndex from 1 to iLastIndex
+            Get_Attribute DF_INDEX_NAME of iFile iIndex to sIndexName
+            If (sIndexName <> "") Begin
+                Writeln ""
+                Writeln ("INDEX_NUMBER " + String(iIndex))
+                Writeln ("INDEX_NAME " + sIndexName)
+                Increment iIndexCount
+            End
+        Loop
+    End
+    Close_Output
+    If (iRecnumField = 0) Send DFSQL_Print ("Marked " + sInt + " as RECNUM_TABLE NO")
+    If (bView and iRecnumField > 0) Send DFSQL_Print ("Added client index 0 on RECNUM to " + sInt)
+    Else If bView Send DFSQL_Print ("Added client index on " + sIdentifierName + " to " + sInt)
+    Else Send DFSQL_Print ("Mapped " + String(iIndexCount) + " SQL indexes in " + sInt)
+    Close iFile
+    // Reopen with the completed mappings so an invalid index definition
+    // cannot be persisted in the filelist.
+    Open sInt as iFile
+    Close iFile
+    Send DFSQL_Print ("Validated INT " + sInt)
+    Set_Attribute DF_FILE_ROOT_NAME of iFile to (sLogical + ".int")
+    Set_Attribute DF_FILE_LOGICAL_NAME of iFile to sLogical
+    Set_Attribute DF_FILE_DISPLAY_NAME of iFile to sLogical
+    Send DFSQL_Print ("Added filelist entry " + String(iFile) + " for " + sLogical)
+    Open iFile
+    Output_Aux_File DF_AUX_FILE_FD for iFile to sFD
+    Send DFSQL_Print ("Created FD " + sFD)
+    Output_Aux_File DF_AUX_FILE_FD for iFile to (sDDSrc + sLogical + ".fd")
+    Send DFSQL_Print ("Created FD " + sDDSrc + sLogical + ".fd")
+    Close iFile
+
+    Direct_Output sDDFile
+    Writeln "Use DataDict.pkg"
+    Writeln ("Open " + sLogical)
+    Writeln ("Class " + sClass + " is a DataDictionary")
+    Writeln "    Procedure Construct_Object"
+    Writeln "        Forward Send Construct_Object"
+    Writeln ("        Set Main_File to " + sLogical + ".File_Number")
+    Writeln "        Set Cascade_Delete_State to False"
+    Writeln "    End_Procedure"
+    If bView Begin
+        Writeln "    // SQL view: no persistence operations from this DD."
+        Writeln "    Procedure Request_Save"
+        Writeln "        Error 999 'This SQL view is read-only'"
+        Writeln "    End_Procedure"
+        Writeln "    Procedure Request_Delete"
+        Writeln "        Error 999 'This SQL view is read-only'"
+        Writeln "    End_Procedure"
+    End
+    Writeln "End_Class"
+    Close_Output
+    Send DFSQL_Print ("Created DD " + sDDFile)
+
+    // Existing 2008 namespace is inherited by children added to Tables.
+    Get AddElementNS of hoTables "http://www.dataaccess.com/VisualDataFlex/2008/DataDictionaryList/" "Table" "" to hoTable
+    Send AddElementNS of hoTable "http://www.dataaccess.com/VisualDataFlex/2008/DataDictionaryList/" "tableNumber" (String(iFile))
+    Send AddElementNS of hoTable "http://www.dataaccess.com/VisualDataFlex/2008/DataDictionaryList/" "tableName" sLogical
+    Get AddElementNS of hoTable "http://www.dataaccess.com/VisualDataFlex/2008/DataDictionaryList/" "DDClasses" "" to hoDDs
+    Get AddElementNS of hoDDs "http://www.dataaccess.com/VisualDataFlex/2008/DataDictionaryList/" "DDClass" "" to hoDD
+    Send AddElementNS of hoDD "http://www.dataaccess.com/VisualDataFlex/2008/DataDictionaryList/" "className" sClass
+    Send AddElementNS of hoDD "http://www.dataaccess.com/VisualDataFlex/2008/DataDictionaryList/" "classFile" (sClass + ".dd")
+    Send AddElementNS of hoDD "http://www.dataaccess.com/VisualDataFlex/2008/DataDictionaryList/" "preferred" "true"
+    Get SaveXMLDocument of hoXml to iResult
+    If (iResult <> 0) Send DFSQL_Fail "could not save DDClassList.xml"
+    Send DFSQL_Print ("Updated DDClassList " + sXml)
+    Send DFSQL_Print ("Connected " + sSchema + "." + sTable + " in " + sDatabase + " as " + sLogical + " (file " + String(iFile) + ")")
+End_Procedure
+
+Send DFSQL_Run

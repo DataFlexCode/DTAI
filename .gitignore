@@ -16,3 +16,4 @@
 **/*.vld
 **/*.lnk
 IdeSrc/**
+consol*.*

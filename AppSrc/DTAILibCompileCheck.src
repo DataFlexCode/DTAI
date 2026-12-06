@@ -9,6 +9,7 @@ Use claudeai.pkg
 Use geminiai.pkg
 Use grokai.pkg
 Use chatgptai.pkg
+Use ollamaai.pkg
 Use docupipeai.pkg
 Use cAIDemoToolSet.pkg   // demo tools shared by AIToolCallTest.vw and AIDialogueDemo.vw
 
@@ -19,4 +20,5 @@ Procedure DTAILibCompileCheck
     Move ghoChatGPTAI to hoAI
     Move ghoGeminiAI to hoAI
     Move ghoGrokAI to hoAI
+    Move ghoOllamaAI to hoAI
 End_Procedure

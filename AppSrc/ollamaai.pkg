@@ -1,0 +1,8 @@
+Use chatgptai.pkg
+Use cOllamaInterface.pkg
+
+Global_Variable Handle ghoOllamaAI
+
+Object oOllamaAI is a cOllamaInterface
+    Move Self to ghoOllamaAI
+End_Object

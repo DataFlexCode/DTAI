@@ -1,0 +1,47 @@
+Use cChatGPTInterface.pkg
+
+// Ollama's OpenAI-compatible API. Unlike hosted OpenAI, local Ollama does not
+// require an API key and normally listens over plain HTTP on port 11434.
+// psHost contains the hostname only; configure piRemotePort separately.
+Class cOllamaInterface is a cChatGPTInterface
+
+    Procedure Construct_Object
+        Forward Send Construct_Object
+
+        Set psHost to "localhost"
+        Set peTransferFlags to 0
+        Set piRemotePort to 11434
+        Set psApiKey to ""
+        Set psModelId to "llama3.2"
+        Set piMaxTokens to 2048
+
+        // Ollama accepts the Chat Completions image_url format, not OpenAI's
+        // PDF file parts. Text and JSON attachments are supported as text.
+        Set pbFileParts of oChatGPTRequest to False
+    End_Procedure
+
+    // The OpenAI request helpers call this guard; no key is needed locally.
+    Function CheckApiKeyExists Returns Boolean
+        Send ClearLastError
+        Function_Return True
+    End_Function
+
+    // Local Ollama accepts no Authorization header.
+    Procedure AddStandardHeaders
+        Send ClearHeaders
+        Set psContentTypeSent to "application/json"
+    End_Procedure
+
+    // Ollama model names such as llama3.2 and qwen2.5 are not OpenAI reasoning
+    // model names. Always use max_tokens and never send reasoning_effort.
+    Procedure ApplyModelSettings Boolean bTools
+        Set psMaxTokensMember of oChatGPTRequest to "max_tokens"
+        Set psReasoningEffort of oChatGPTRequest to ""
+    End_Procedure
+
+    // Same response shape as OpenAI, but keep a distinct conversation provider.
+    Function ProviderName Returns String
+        Function_Return "ollama"
+    End_Function
+
+End_Class

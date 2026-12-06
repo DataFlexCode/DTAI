@@ -5,6 +5,7 @@ Use chatgptai.pkg
 Use geminiai.pkg
 Use grokai.pkg
 Use claudeai.pkg
+Use ollamaai.pkg
 
 Use cTextEdit.pkg
 Use cLocalWebControlHost.pkg
@@ -52,6 +53,12 @@ Object oAIChatExample is a dbView
             Set Location to 10 133
         End_Object
 
+        Object oRadio4 is a Radio
+            Set Label to "Ollama"
+            Set Size to 10 43
+            Set Location to 10 173
+        End_Object
+
         Procedure Notify_Select_State Integer iToItem Integer iFromItem
             Handle hoAI
 
@@ -62,6 +69,7 @@ Object oAIChatExample is a dbView
             If (iToItem=1) Move ghoClaudeAI to hoAI
             If (iToItem=2) Move ghoGeminiAI to hoAI
             If (iToItem=3) Move ghoGrokAI to hoAI
+            If (iToItem=4) Move ghoOllamaAI to hoAI
 
             Set phoAI to hoAI
             Send RenderConversation

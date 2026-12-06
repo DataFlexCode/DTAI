@@ -25,6 +25,7 @@ Use claudeai.pkg
 Use geminiai.pkg
 Use grokai.pkg
 Use chatgptai.pkg
+Use ollamaai.pkg
 
 Object oMain is a Panel
     Set Label to "AI Framework Demo"

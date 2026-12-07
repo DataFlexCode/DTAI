@@ -12,6 +12,7 @@ Use claudeai.pkg
 Use geminiai.pkg
 Use grokai.pkg
 Use chatgptai.pkg
+Use ollamaai.pkg
 Use cAIDemoToolSet.pkg
 
 Object oTestTools is a cAIToolSet
@@ -1797,6 +1798,53 @@ Function ChatRequestFor Global Handle hoAI String sModel Boolean bTools Returns 
     Function_Return (RequestText(hoReq))
 End_Function
 
+// Ollama shares the OpenAI Chat Completions schema but needs no API key,
+// no OpenAI-specific reasoning fields, and no HTTPS.
+Procedure TestOllamaProvider
+    tAIMessage[] aMsgs
+    tAIToolDefinition[] aTools aNoTools
+    tAIResponse R
+    Handle hoReq hoResp
+    Boolean bOk
+    String sReq
+
+    Send CheckEq "ollama: host" (psHost(ghoOllamaAI)) "localhost"
+    Send Check "ollama: port" (piRemotePort(ghoOllamaAI)=11434)
+    Send Check "ollama: HTTP" (peTransferFlags(ghoOllamaAI)=0)
+    Send Check "ollama: no key" (psApiKey(ghoOllamaAI)="")
+    Send Check "ollama: API key not required" (CheckApiKeyExists(ghoOllamaAI))
+    Send CheckEq "ollama: provider" (ProviderName(ghoOllamaAI)) "ollama"
+    Send CheckEq "ollama: default model" (psModelId(ghoOllamaAI)) "llama3.2"
+    Send Check "ollama: PDF file parts disabled" (not(pbFileParts(oChatGPTRequest(ghoOllamaAI))))
+
+    Get CreateRequest of ghoOllamaAI "Hello" to hoReq
+    Move (RequestText(hoReq)) to sReq
+    Send Check "ollama: basic completion" (Pos('"model":"llama3.2"',sReq)>0 and Pos('"max_tokens":2048',sReq)>0 and Pos('"content":"Hello"',sReq)>0)
+    Send Check "ollama: no reasoning settings" (Pos('reasoning_effort',sReq)=0 and Pos('max_completion_tokens',sReq)=0)
+
+    Move "user" to aMsgs[0].sRole
+    Move "Say hello." to aMsgs[0].sText
+    Move "get_weather" to aTools[0].sName
+    Move "Weather lookup" to aTools[0].sDescription
+    Move '{"type":"object","properties":{"city":{"type":"string"}}}' to aTools[0].sParametersJson
+
+    Get BuildConversationRequest of ghoOllamaAI aMsgs aTools to hoReq
+    Move (RequestText(hoReq)) to sReq
+    Send Check "ollama: tools encoded" (Pos('"tools":[{"type":"function"',sReq)>0)
+    Send Check "ollama: no OpenAI reasoning fields with tools" (Pos('reasoning_effort',sReq)=0 and Pos('max_completion_tokens',sReq)=0)
+
+    Get Create (RefClass(cJsonObject)) to hoResp
+    Get ParseString of hoResp (OpenAISample(OpenAIText("Hello locally."),"stop")) to bOk
+    Send Check "ollama: sample parses" bOk
+    If (bOk) Begin
+        Get ParseConversationResponse of ghoOllamaAI hoResp to R
+        Send Check "ollama: stop" (R.eStopReason=AI_STOP_END_TURN)
+        Send CheckEq "ollama: reply" R.sText "Hello locally."
+        Send CheckEq "ollama: response provider" R.AssistantMessage.sProvider "ollama"
+    End
+    Send Destroy of hoResp
+End_Procedure
+
 Procedure TestModelDefaults
     String sReq
 
@@ -1933,6 +1981,7 @@ Procedure RunTests
     Send TestGeminiLoop
     Send TestPendingPerConversation
     Send TestModelDefaults
+    Send TestOllamaProvider
     Send TestCreateAttachment
     Writeln ("TOTAL pass=" + String(giPass) + " fail=" + String(giFail))
     Close_Output

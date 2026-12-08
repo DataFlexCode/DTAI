@@ -6,7 +6,7 @@
 
 1. Install and start Ollama on the same Windows machine as the DataFlex application (or configure network access explicitly).
 2. Download a model, e.g. `ollama pull llama3.2`.
-3. Add `Use ollamaai.pkg` to the DataFlex application, or select **Ollama** in the AIDemo view.
+3. Add `Use ollamaai.pkg` to the DataFlex application, or select **Ollama** in the AIDemo, AIChatExample, AI Dialogue Demo or AI Tool Call Test view.
 4. Select the model from `ModelList`, or set `psModelId` explicitly.
 
 ```dataflex

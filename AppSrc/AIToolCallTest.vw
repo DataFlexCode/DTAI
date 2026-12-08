@@ -9,6 +9,7 @@ Use chatgptai.pkg
 Use geminiai.pkg
 Use grokai.pkg
 Use claudeai.pkg
+Use ollamaai.pkg
 
 Use cTextEdit.pkg
 Use cAIDemoToolSet.pkg
@@ -51,15 +52,16 @@ Object oAIToolCallTest is a dbView
 
     // provider and model helpers (used by the controls below)
     Function ProviderReady Handle hoAI Returns Boolean
-        Function_Return (hoAI=ghoClaudeAI or hoAI=ghoChatGPTAI or hoAI=ghoGeminiAI or hoAI=ghoGrokAI)
+        Function_Return (hoAI=ghoClaudeAI or hoAI=ghoChatGPTAI or hoAI=ghoGeminiAI or hoAI=ghoGrokAI or hoAI=ghoOllamaAI)
     End_Function
 
-    // provider object for the radio item (0 Claude, 1 ChatGPT, 2 Gemini, 3 Grok)
+    // provider object for the radio item (0 Claude, 1 ChatGPT, 2 Gemini, 3 Grok, 4 Ollama)
     Function AIForItem Integer iItem Returns Handle
         If (iItem=0) Function_Return ghoClaudeAI
         If (iItem=1) Function_Return ghoChatGPTAI
         If (iItem=2) Function_Return ghoGeminiAI
         If (iItem=3) Function_Return ghoGrokAI
+        If (iItem=4) Function_Return ghoOllamaAI
         Function_Return 0
     End_Function
 
@@ -99,6 +101,10 @@ Object oAIToolCallTest is a dbView
             Move "grok-4.5" to aIds[2]
             Move "grok-4.3" to aIds[3]
         End
+        // Ollama's list is the models pulled locally (GET /v1/models)
+        If (hoAI=ghoOllamaAI) Begin
+            Move "llama3.2" to aIds[0]
+        End
         For i from 0 to (SizeOfArray(aIds)-1)
             Move aIds[i] to aModels[i].id
             Move aIds[i] to aModels[i].display_name
@@ -131,7 +137,7 @@ Object oAIToolCallTest is a dbView
     // controls
     //=========================================================================
     Object oSelectAI is a RadioGroup
-        Set Size to 26 300
+        Set Size to 26 306
         Set Location to 2 2
         Set Label to 'Provider'
 
@@ -155,6 +161,11 @@ Object oAIToolCallTest is a dbView
             Set Size to 10 64
             Set Location to 10 201
         End_Object
+        Object oRadio4 is a Radio
+            Set Label to "Ollama"
+            Set Size to 10 38
+            Set Location to 10 266
+        End_Object
 
         Procedure Notify_Select_State Integer iToItem Integer iFromItem
             Handle hoAI
@@ -163,6 +174,7 @@ Object oAIToolCallTest is a dbView
             If (iToItem=1) Move ghoChatGPTAI to hoAI
             If (iToItem=2) Move ghoGeminiAI to hoAI
             If (iToItem=3) Move ghoGrokAI to hoAI
+            If (iToItem=4) Move ghoOllamaAI to hoAI
             Set phoAI to hoAI
             // a new provider has its own models (as in AIDemo.vw)
             If (iToItem<>iFromItem and pbModelComboReady(Self)) Send Combo_Fill_List of oModelCombo

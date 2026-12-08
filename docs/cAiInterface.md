@@ -26,7 +26,8 @@ cJsonHttpTransfer                 (DataFlex)
         │   └── cClaudeInterface_beta (claudeai_beta.pkg)
         ├── cChatGPTInterface     (cChatGPTInterface.pkg) -> global ghoChatGPTAI (chatgptai.pkg)
         ├── cGrokInterface        (cGrokInterface.pkg)    -> global ghoGrokAI    (grokai.pkg)
-        └── cGeminiInterface      (cGeminiInterface.pkg)  -> global ghoGeminiAI  (geminiai.pkg)
+        ├── cGeminiInterface      (cGeminiInterface.pkg)  -> global ghoGeminiAI  (geminiai.pkg)
+        └── cOllamaInterface      (cOllamaInterface.pkg)  -> global ghoOllamaAI  (ollamaai.pkg)   (is a cChatGPTInterface)
 ```
 
 | Subclass | Endpoint | API key (`.env` / environment name) | Default model | Doc |
@@ -35,6 +36,7 @@ cJsonHttpTransfer                 (DataFlex)
 | `cChatGPTInterface` | `api.openai.com` `v1/chat/completions` | `chatgpt-api-key` | `gpt-6-luna` | [cChatGPTInterface](cChatGPTInterface.md) |
 | `cGrokInterface` | `api.x.ai` `v1/chat/completions` | `grok-api-key` | `grok-4.7` | [cGrokInterface](cGrokInterface.md) |
 | `cGeminiInterface` | `generativelanguage.googleapis.com` `v1beta/<model>:generateContent` | `gemini-api-key` | `models/gemini-3.8-flash` | [cGeminiInterface](cGeminiInterface.md) |
+| `cOllamaInterface` | `http://localhost:11434` `v1/chat/completions` (port 11434, plain HTTP) | none (no key sent) | `llama3.2` | [Ollama](cOllamaInterface.md) |
 
 ## Dependencies
 
@@ -480,5 +482,5 @@ End_Procedure
 - [cAIConversation](cAIConversation.md): conversation history and transcripts
 - [cAITool](cAITool.md) and [cAIToolSet](cAIToolSet.md): tools
 - [cAIDialogue](cAIDialogue.md): AI-to-AI dialogues
-- Providers: [cClaudeInterface](cClaudeInterface.md), [cChatGPTInterface](cChatGPTInterface.md), [cGrokInterface](cGrokInterface.md), [cGeminiInterface](cGeminiInterface.md)
+- Providers: [cClaudeInterface](cClaudeInterface.md), [cChatGPTInterface](cChatGPTInterface.md), [cGrokInterface](cGrokInterface.md), [cGeminiInterface](cGeminiInterface.md), [Ollama](cOllamaInterface.md)
 - `tool_calls_plan.md` (repository root): design notes and provider mappings

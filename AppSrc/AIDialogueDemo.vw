@@ -16,6 +16,7 @@ Use chatgptai.pkg
 Use geminiai.pkg
 Use grokai.pkg
 Use claudeai.pkg
+Use ollamaai.pkg
 
 Use cTextEdit.pkg
 Use cAIDemoToolSet.pkg
@@ -118,6 +119,7 @@ Class cDialogueSideGroup is a Group
         If (sName="ChatGPT") Function_Return ghoChatGPTAI
         If (sName="Gemini") Function_Return ghoGeminiAI
         If (sName="Grok") Function_Return ghoGrokAI
+        If (sName="Ollama") Function_Return ghoOllamaAI
         Function_Return 0
     End_Function
 
@@ -153,6 +155,7 @@ Class cDialogueSideGroup is a Group
         Send Combo_Add_Item of hoCombo "ChatGPT"
         Send Combo_Add_Item of hoCombo "Gemini"
         Send Combo_Add_Item of hoCombo "Grok"
+        Send Combo_Add_Item of hoCombo "Ollama"
         Set Value of hoCombo to (psDefaultProvider(Self))
     End_Procedure
 
@@ -199,6 +202,10 @@ Class cDialogueSideGroup is a Group
             Move "grok-4.6" to aIds[1]
             Move "grok-4.5" to aIds[2]
             Move "grok-4.3" to aIds[3]
+        End
+        // Ollama's list is the models pulled locally (GET /v1/models)
+        If (hoAI=ghoOllamaAI) Begin
+            Move "llama3.2" to aIds[0]
         End
         For i from 0 to (SizeOfArray(aIds)-1)
             Move aIds[i] to aModels[i].id
@@ -543,7 +550,7 @@ Object oAIDialogueDemo is a dbView
     End_Function
 
     Function ProviderReady Handle hoAI Returns Boolean
-        Function_Return (hoAI<>0 and (hoAI=ghoClaudeAI or hoAI=ghoChatGPTAI or hoAI=ghoGeminiAI or hoAI=ghoGrokAI))
+        Function_Return (hoAI<>0 and (hoAI=ghoClaudeAI or hoAI=ghoChatGPTAI or hoAI=ghoGeminiAI or hoAI=ghoGrokAI or hoAI=ghoOllamaAI))
     End_Function
 
     Function TopicText Returns String

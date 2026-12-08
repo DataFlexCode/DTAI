@@ -341,7 +341,7 @@ End_Object
 
 `AppSrc\AIDialogueDemo.vw` (View > **AI Dialogue Demo** in `ai.src`) shows everything above:
 
-- **Two participant panels**, each with a name, a provider (Claude, ChatGPT, Gemini, Grok), a model dropdown, a "Give this participant the demo tools" box, and a persona. The model dropdown works like the one in `AIToolCallTest.vw`: it is filled from the provider's `ModelList` (built-in list as fallback) and refreshed when the provider changes.
+- **Two participant panels**, each with a name, a provider (Claude, ChatGPT, Gemini, Grok, Ollama), a model dropdown, a "Give this participant the demo tools" box, and a persona. The model dropdown works like the one in `AIToolCallTest.vw`: it is filled from the provider's `ModelList` (built-in list as fallback) and refreshed when the provider changes. Ollama is the local provider ([Ollama](cOllamaInterface.md)): its list is the models pulled locally, with `llama3.2` as the fallback.
 - **Topic, Max turns, Stop phrase** and **Prefix relayed text with the speaker's name** (`pbPrefixLabels`).
 - **Start** begins a new dialogue and runs turns one by one (a `cTimer` between turns keeps the view responsive) until max turns, the stop phrase, an error or a pause. **Step** runs one turn and starts a dialogue first if needed. **Stop** stops after the current turn. **Reset** clears everything.
 - **Approve pending / Decline pending** are enabled during a confirmation pause. After the decision the same participant finishes its turn, and a run started with Start continues.
@@ -368,4 +368,4 @@ How it uses the class:
 - [cAiInterface](cAiInterface.md): `Chat`, `ContinueConversation`, the tool loop, silent errors and confirmation on the provider objects
 - [cAIConversation](cAIConversation.md): the conversations and `cAITranscript` the dialogue uses
 - [cAITool](cAITool.md) and [cAIToolSet](cAIToolSet.md): tools for one or both sides
-- Providers: [cClaudeInterface](cClaudeInterface.md), [cChatGPTInterface](cChatGPTInterface.md), [cGeminiInterface](cGeminiInterface.md), [cGrokInterface](cGrokInterface.md)
+- Providers: [cClaudeInterface](cClaudeInterface.md), [cChatGPTInterface](cChatGPTInterface.md), [cGeminiInterface](cGeminiInterface.md), [cGrokInterface](cGrokInterface.md), [Ollama](cOllamaInterface.md)
